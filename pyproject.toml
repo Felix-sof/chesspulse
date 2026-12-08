@@ -23,8 +23,8 @@ transform = [
 ]
 dashboard = [
     "streamlit>=1.40",
-    "plotly>=5.24",
     "duckdb>=1.1",
+    "altair>=6.4",
 ]
 
 [project.scripts]

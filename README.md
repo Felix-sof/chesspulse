@@ -17,7 +17,9 @@ flowchart LR
     B -->|bronze-to-silver<br/>stream-parse PGN| C[(Silver<br/>typed Parquet)]
     C -->|dbt + DuckDB| D[(Gold<br/>star schema)]
     D --> E[(Analytics marts)]
-    E --> F[Streamlit dashboard]
+    E --> F[Streamlit + Altair<br/>interactive dashboard]
+    O{{Airflow}} -.->|chesspulse_ingest_monthly| B
+    O -.->|silver_games asset event<br/>triggers chesspulse_transform| D
     subgraph Lake [S3-compatible object storage - RustFS]
         B
         C
@@ -45,7 +47,8 @@ flowchart LR
 | File format | Apache Parquet via PyArrow |
 | Transformations & tests | [dbt](https://www.getdbt.com/) with the DuckDB adapter |
 | Query engine / warehouse | [DuckDB](https://duckdb.org/) |
-| Dashboard | Streamlit + Plotly |
+| Orchestration | [Apache Airflow 3](https://airflow.apache.org/) (LocalExecutor, Postgres) in Docker |
+| Dashboard | Streamlit + [Altair](https://altair-viz.github.io/) (Vega-Lite) |
 | Quality | pytest, ruff, dbt data tests |
 
 ## Quickstart
@@ -59,6 +62,16 @@ uv sync                              # install dependencies
 
 uv run chesspulse run 2013-01:2013-02    # download -> bronze -> silver -> dbt build
 uv run chesspulse dashboard              # http://127.0.0.1:8501
+```
+
+With Airflow (orchestrated monthly loads and backfills):
+
+```bash
+docker compose --profile airflow up -d   # Airflow UI: http://127.0.0.1:8080
+docker compose exec airflow-scheduler airflow dags unpause chesspulse_ingest_monthly
+docker compose exec airflow-scheduler airflow dags unpause chesspulse_transform
+# load March to May 2013: one run per month, on the 2nd of the following month
+docker compose exec airflow-scheduler airflow backfill create     --dag-id chesspulse_ingest_monthly --from-date 2013-04-01 --to-date 2013-06-03
 ```
 
 Individual steps:
@@ -84,14 +97,15 @@ both ratings, rating difference, the Elo-formula expected score, the result and 
 
 ## Data quality
 
-`dbt build` runs about 48 checks on every load, including:
+`dbt build` runs about 52 checks on every load, including:
 
 - primary keys unique and not null; every foreign key in `fct_games` resolves to its dimension;
 - accepted values (results, speeds) and ranges (ratings 400 to 3500, expected score 0 to 1);
 - **reconciliation**: every distinct game in silver reaches the fact table, and every
   additive mart sums back to the fact table's game count;
-- **business rule** (warn): a winner never loses rating. It flags one real game in
-  January 2013 where the source itself has this anomaly (a player below the rating floor).
+- **business rule** (warn): a winner never loses rating. It flags a couple of real games
+  where the source itself has this anomaly (e.g. a player below the rating floor);
+- **budget** (warn): the dashboard's cross-filter cube must stay small enough for a browser.
 
 The ingestion verifies each download against Lichess' published SHA-256 and reports
 malformed lines and unknown PGN headers, which shows when the source schema drifts.
@@ -116,25 +130,48 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
   so the dashboard can filter any slice and then compute correct rates.
 - **Pin the warehouse timezone to UTC.** Otherwise DuckDB renders timestamps in the
   laptop's local time and daily or hourly analyses shift.
+- **Two DAGs joined by a data asset.** `chesspulse_ingest_monthly` loads one month (it first
+  waits, with a rescheduling sensor, until the dump is listed in Lichess' checksum file) and
+  emits a `silver_games` asset event. `chesspulse_transform` runs `dbt build` on that event.
+  Months can load in parallel during a backfill, while dbt, the single DuckDB writer, never
+  runs twice at once. Airflow only calls the `chesspulse` CLI from its own virtualenv, so
+  every step also runs by hand, and Airflow's dependencies never clash with dbt's.
+- **A kill switch for the schedule.** Unpausing a cron DAG can start a run for the latest
+  month immediately, and a recent month is about 30 GB. Until the pipeline is sized for
+  that, scheduled runs skip themselves (`CHESSPULSE_SCHEDULED_INGEST`); backfills and manual
+  runs still work. I found this by checking `next-execution` before unpausing.
+- **Cross-filtering needs a cube, not raw rows.** The explorer's linked views (click,
+  shift+click, brush, legend) filter in the browser with Vega-Lite selections. That is
+  instant only on small data, so dbt builds `mart_game_cube`: about 15k pre-aggregated rows
+  covering speed x rating band x opening x ending x result. Server-side filters (the top row)
+  re-query DuckDB; in-chart selections never leave the browser.
+- **Test charts in a real browser.** Two interaction bugs passed every unit test and only
+  showed up when Playwright clicked through the page and the console was read: a selection
+  defined on one layer ignores clicks on another layer (fixed with an invisible full-size
+  hit layer on top), and an interval brush crashes Streamlit's CSP-safe Vega interpreter when
+  another view changes its data and scale (fixed with a fixed x domain).
 - **Environment gotchas.** MinIO stopped publishing community Docker images in 2025, so
   the lake runs on RustFS (same S3 API). On Windows, `localhost` resolves to IPv6 first and
   the AWS SDK inside PyArrow fails, so the endpoint is `127.0.0.1`.
 
-## First findings (Jan to Feb 2013, 245k games)
+## First findings (Jan to May 2013, 741k games)
 
 - **The Elo formula overrates favorites.** At every rating gap, the higher-rated player
-  scores 2 to 5 points below the formula's expectation. With a 200-point gap: 78% expected,
-  about 73% actual.
+  scores 3 to 5 points below the formula's expectation. With a 200-point gap: 78.3%
+  expected, 73.1% actual.
 - **White scores about 53%**, in line with the usual first-move advantage.
-- **Bullet is decided by the clock.** About half of bullet games end on time, against about
-  16% in classical.
+- **Bullet is decided by the clock.** Half of bullet games end on time, against 17% in
+  classical.
+- **The most played defense works.** The Sicilian is the most common opening family (10% of
+  games) and one of the few where black outscores white: white gets only 46.9%.
 
 ## Roadmap
 
 - [x] Ingestion: bronze and silver layers, checksums, idempotency
 - [x] dbt star schema, analytics marts, data tests
 - [x] Dashboard
-- [ ] Orchestration with Airflow: scheduled monthly loads and backfills
+- [x] Orchestration with Airflow: scheduled monthly loads, backfills, asset-triggered dbt
+- [x] Interactive dashboard: cross-filtering explorer, drill-down opening table
 - [ ] Scale: a full recent month (about 90M games) with parallel parsing and PySpark; compare with DuckDB
 - [ ] Move-level data: clocks (`%clk`) and engine evaluations (`%eval`), blunders under time pressure
 - [ ] Streaming: Lichess live game feed through Redpanda (Kafka API)
@@ -145,7 +182,8 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
 ```
 src/chesspulse/     pipeline code: config, lake access, PGN parser, ingestion, CLI
 dbt/                dbt project: staging -> core (star schema) -> analytics marts, tests
+orchestration/      Airflow image (Dockerfile) and DAGs
 dashboard/          Streamlit app and chart theme
 tests/              pytest: parser unit tests, dashboard smoke test
-docker-compose.yml  local data lake
+docker-compose.yml  local data lake, plus Airflow under the "airflow" profile
 ```

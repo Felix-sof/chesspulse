@@ -1,4 +1,4 @@
-"""Chart palette and Plotly styling, in light and dark variants.
+"""Chart palette and Altair (Vega-Lite) styling, in light and dark variants.
 
 Colors are validated for color-vision deficiency (CVD) in both modes. Rules:
 - categorical colors follow the ENTITY (speed "blitz" is always the same color), never its rank;
@@ -10,7 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import altair as alt
+
 SPEED_ORDER = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspondence"]
+RESULT_LABELS = {"white": "White wins", "draw": "Draw", "black": "Black wins"}
+RESULT_ORDER = list(RESULT_LABELS.values())
+FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
 
 @dataclass(frozen=True)
@@ -21,6 +26,7 @@ class Theme:
     text_secondary: str
     grid: str
     axis: str
+    context: str  # unselected / "everything" layer behind a selection
     speed_colors: dict[str, str]
     series_primary: str
     reference: str
@@ -28,6 +34,12 @@ class Theme:
     draw: str
     black_win: str
     sequential: list[str]
+
+    def speed_scale(self) -> alt.Scale:
+        return alt.Scale(domain=SPEED_ORDER, range=[self.speed_colors[s] for s in SPEED_ORDER])
+
+    def result_scale(self) -> alt.Scale:
+        return alt.Scale(domain=RESULT_ORDER, range=[self.white_win, self.draw, self.black_win])
 
 
 LIGHT = Theme(
@@ -37,6 +49,7 @@ LIGHT = Theme(
     text_secondary="#666666",
     grid="#e7e7e7",
     axis="#c2c2c2",
+    context="#e3e3e3",
     speed_colors={
         "bullet": "#257de0", "blitz": "#f47230", "rapid": "#00b894",
         "classical": "#f2a600", "ultrabullet": "#ee7fac", "correspondence": "#008a17",
@@ -56,6 +69,7 @@ DARK = Theme(
     text_secondary="#9c9c9c",
     grid="#303030",
     axis="#474747",
+    context="#353535",
     speed_colors={
         "bullet": "#338ced", "blitz": "#e76624", "rapid": "#00a888",
         "classical": "#d28e05", "ultrabullet": "#e24d8b", "correspondence": "#0aac23",
@@ -70,28 +84,17 @@ DARK = Theme(
 )
 
 
-def style(fig, theme: Theme, height: int = 360):
-    """Thin, quiet chrome: hairline grid, no chart border, system sans, generous padding."""
-    fig.update_layout(
-        height=height,
-        paper_bgcolor=theme.surface,
-        plot_bgcolor=theme.surface,
-        font=dict(family='system-ui, -apple-system, "Segoe UI", sans-serif', size=13,
-                  color=theme.text),
-        margin=dict(l=8, r=8, t=8, b=8),
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
-                    title_text="", font=dict(color=theme.text_secondary),
-                    traceorder="normal"),  # stacked bars otherwise list the legend reversed
-        hoverlabel=dict(bgcolor=theme.surface, bordercolor=theme.axis,
-                        font=dict(color=theme.text)),
-    )  # fmt: skip
-    axis = dict(
-        gridcolor=theme.grid,
-        linecolor=theme.axis,
-        zerolinecolor=theme.axis,
-        tickfont=dict(color=theme.text_secondary),
-        title_font=dict(color=theme.text_secondary),
+def configure(chart: alt.TopLevelMixin, theme: Theme) -> alt.TopLevelMixin:
+    """Thin, quiet chrome: hairline grid, no view border, system sans, secondary-ink labels."""
+    quiet = dict(labelColor=theme.text_secondary, titleColor=theme.text_secondary,
+                 titleFontWeight="normal", labelFontSize=12, titleFontSize=12)  # fmt: skip
+    return (
+        chart.configure(background=theme.surface, font=FONT, padding=8)
+        .configure_view(stroke=None)
+        .configure_axis(gridColor=theme.grid, domainColor=theme.axis, tickColor=theme.axis,
+                        labelLimit=200, **quiet)  # fmt: skip
+        .configure_legend(orient="top", **quiet)
+        .configure_header(labelColor=theme.text_secondary, titleColor=theme.text_secondary)
+        .configure_title(color=theme.text, subtitleColor=theme.text_secondary, anchor="start",
+                         fontSize=14, fontWeight=600, subtitleFontSize=12, offset=8)  # fmt: skip
     )
-    fig.update_xaxes(**axis)
-    fig.update_yaxes(**axis)
-    return fig

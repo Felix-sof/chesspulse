@@ -11,6 +11,8 @@ totals as (
     select 'mart_daily_activity', sum(games) from {{ ref('mart_daily_activity') }}
     union all
     select 'mart_game_endings', sum(games) from {{ ref('mart_game_endings') }}
+    union all
+    select 'mart_game_cube', sum(games) from {{ ref('mart_game_cube') }}
 )
 select totals.mart, totals.n as mart_games, fact.n as fact_games
 from totals, fact

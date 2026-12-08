@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -65,7 +66,10 @@ def transform_cmd(
 ) -> None:
     """Build the warehouse (gold layer) with dbt: models + tests."""
     (REPO_ROOT / "warehouse").mkdir(exist_ok=True)
-    cmd = ["dbt", "build", "--project-dir", "dbt", "--profiles-dir", "dbt"]
+    # Use the dbt installed next to this interpreter, so it works without an activated venv
+    # (e.g. when Airflow calls /opt/chesspulse/.venv/bin/chesspulse directly).
+    dbt = shutil.which("dbt", path=str(Path(sys.executable).parent)) or "dbt"
+    cmd = [dbt, "build", "--project-dir", "dbt", "--profiles-dir", "dbt"]
     if select:
         cmd += ["--select", select]
     raise typer.Exit(subprocess.call(cmd, cwd=REPO_ROOT, env=os.environ.copy()))

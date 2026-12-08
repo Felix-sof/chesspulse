@@ -33,3 +33,16 @@ models:
 
   - name: mart_game_endings
     description: Games per termination type and winner, per speed and rating band.
+
+  - name: mart_game_cube
+    description: >
+      Pre-aggregated cube (speed x rating band x opening family x termination x winner) for
+      client-side cross-filtering in the dashboard. Small by design: it must stay a few
+      thousand rows so the browser can filter it instantly.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [speed, elo_band, opening_family, termination, winner]
+    columns:
+      - name: games
+        data_tests: [not_null]
