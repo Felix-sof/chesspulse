@@ -1,0 +1,20 @@
+name: chesspulse
+
+services:
+  # S3-compatible object storage = our data lake.
+  # RustFS is an Apache-2.0, MinIO-API-compatible server (MinIO stopped publishing images in 2025).
+  lake:
+    image: rustfs/rustfs:1.0.7
+    environment:
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
+      RUSTFS_CONSOLE_ENABLE: "true"
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # Web console: http://localhost:9001
+    volumes:
+      - lake-data:/data
+    restart: unless-stopped
+
+volumes:
+  lake-data:

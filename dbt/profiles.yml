@@ -1,0 +1,21 @@
+chesspulse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'warehouse/chesspulse.duckdb') }}"
+      threads: 4
+      extensions:
+        - httpfs
+        - parquet
+      settings:
+        # Lichess timestamps are UTC; never let the laptop's local timezone leak into the models.
+        TimeZone: UTC
+      secrets:
+        - type: s3
+          key_id: "{{ env_var('S3_ACCESS_KEY', 'chesspulse') }}"
+          secret: "{{ env_var('S3_SECRET_KEY', 'chesspulse-dev-secret') }}"
+          endpoint: "{{ env_var('S3_ENDPOINT', '127.0.0.1:9000') }}"
+          use_ssl: false
+          url_style: path
+          region: us-east-1

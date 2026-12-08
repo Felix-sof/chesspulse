@@ -1,0 +1,54 @@
+[project]
+name = "chesspulse"
+version = "0.1.0"
+description = "ChessPulse Data Platform: ingest, store, transform, model and analyze millions of Lichess games"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "zstandard>=0.23",
+    "pyarrow>=18.0",
+    "httpx>=0.28",
+    "typer>=0.15",
+    "python-dotenv>=1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+transform = [
+    "dbt-duckdb>=1.9",
+    "duckdb>=1.1",
+]
+dashboard = [
+    "streamlit>=1.40",
+    "plotly>=5.24",
+    "duckdb>=1.1",
+]
+
+[project.scripts]
+chesspulse = "chesspulse.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/chesspulse"]
+
+[tool.uv]
+default-groups = ["dev", "transform", "dashboard"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"] # sample PGN fixtures have long lines
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

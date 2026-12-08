@@ -1,0 +1,35 @@
+version: 2
+
+# Serving layer for the dashboard. Every mart carries speed + elo_band so one filter row
+# can slice all of them, and stores ADDITIVE measures (counts, sums) only: rates are
+# computed after filtering, because averaging pre-computed rates gives wrong answers.
+
+models:
+  - name: mart_results_by_elo_band
+    description: White wins / draws / black wins per speed and 200-point average-rating band.
+    columns:
+      - name: games
+        data_tests: [not_null]
+
+  - name: mart_opening_performance
+    description: Games and white's results per opening family, speed and rating band.
+
+  - name: mart_rating_gap_outcomes
+    description: >
+      Higher-rated player's results vs the Elo expectation, by rating gap
+      (50-point buckets, 600 = 600+), speed and rating band.
+    columns:
+      - name: rating_gap
+        data_tests:
+          - not_null
+          - value_between:
+              arguments: {min_value: 0, max_value: 600}
+
+  - name: mart_activity_heatmap
+    description: Games per ISO day-of-week x UTC hour, speed and rating band.
+
+  - name: mart_daily_activity
+    description: Daily games per speed and rating band, zero-filled over the calendar.
+
+  - name: mart_game_endings
+    description: Games per termination type and winner, per speed and rating band.

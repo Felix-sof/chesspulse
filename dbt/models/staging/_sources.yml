@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: lichess
+    description: Silver layer in the data lake, written by `chesspulse bronze-to-silver`.
+    tables:
+      - name: silver_games
+        description: One row per rated standard game, typed from the raw PGN headers.
+        meta:
+          external_location: >-
+            read_parquet('s3://{{ env_var('LAKE_BUCKET', 'chesspulse-lake') }}/silver/games/*/*.parquet',
+            hive_partitioning = true)
+        columns:
+          - name: game_id
+            description: Lichess game id (last segment of the Site URL).
+            data_tests: [not_null]

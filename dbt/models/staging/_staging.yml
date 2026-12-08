@@ -1,0 +1,33 @@
+version: 2
+
+models:
+  - name: stg_lichess__games
+    description: Cleaned and de-duplicated games from the silver layer. Grain = one game.
+    columns:
+      - name: game_id
+        data_tests: [unique, not_null]
+      - name: played_at_utc
+        data_tests: [not_null]
+      - name: result
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["1-0", "0-1", "1/2-1/2"]
+      - name: speed
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [ultrabullet, bullet, blitz, rapid, classical, correspondence]
+      - name: white_elo
+        data_tests:
+          - value_between:
+              arguments: {min_value: 400, max_value: 3500}
+      - name: black_elo
+        data_tests:
+          - value_between:
+              arguments: {min_value: 400, max_value: 3500}
+      - name: ply_count
+        data_tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 1000}

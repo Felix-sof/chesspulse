@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: fct_games
+    description: One row per rated game. Central fact table of the star schema.
+    columns:
+      - name: game_id
+        data_tests: [unique, not_null]
+      - name: date_day
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_dates'), field: date_day}
+      - name: white_player_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_players'), field: player_id}
+      - name: black_player_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_players'), field: player_id}
+      - name: opening_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: {to: ref('dim_openings'), field: opening_id}
+      - name: time_control
+        data_tests:
+          - relationships:
+              arguments: {to: ref('dim_time_controls'), field: time_control}
+      - name: white_score
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0, 0.5, 1]
+                quote: false
+      - name: white_expected_score
+        data_tests:
+          - value_between:
+              arguments: {min_value: 0, max_value: 1}
+
+  - name: dim_players
+    description: One row per player (SCD type 1, latest attributes).
+    columns:
+      - name: player_id
+        data_tests: [unique, not_null]
+
+  - name: dim_openings
+    description: One row per ECO code + Lichess opening name.
+    columns:
+      - name: opening_id
+        data_tests: [unique, not_null]
+
+  - name: dim_time_controls
+    columns:
+      - name: time_control
+        data_tests: [unique]
+
+  - name: dim_dates
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
