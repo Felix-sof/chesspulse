@@ -18,8 +18,8 @@ import os
 import urllib.request
 from datetime import UTC, datetime, timedelta
 
-from airflow.exceptions import AirflowSkipException
 from airflow.sdk import Asset, Param, PokeReturnValue, dag, task
+from airflow.sdk.exceptions import AirflowSkipException
 from airflow.timetables.trigger import CronTriggerTimetable
 
 CLI = "/opt/chesspulse/.venv/bin/chesspulse"

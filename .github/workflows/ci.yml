@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: Lint and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+
+  dags:
+    name: Airflow DAG integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Airflow is not a project dependency (it runs in its own image), so it gets its own
+      # virtualenv here, installed against Airflow's official constraints like the image.
+      - name: Install Airflow 3.4.0
+        run: |
+          uv venv --python 3.12 .airflow-venv
+          uv pip install --python .airflow-venv "apache-airflow==3.4.0" pytest \
+            --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt
+      - name: Test DAGs
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+        run: .airflow-venv/bin/python -m pytest tests/test_dags.py -q -p no:cacheprovider
+
+  pipeline:
+    name: End-to-end pipeline on a sample month
+    runs-on: ubuntu-latest
+    services:
+      lake:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: chesspulse
+          RUSTFS_SECRET_KEY: chesspulse-dev-secret
+        ports:
+          - 9000:9000
+    env:
+      MONTH: "2013-01"
+      S3_ENDPOINT: 127.0.0.1:9000
+      S3_ACCESS_KEY: chesspulse
+      S3_SECRET_KEY: chesspulse-dev-secret
+      S3_USE_SSL: "false"
+      LAKE_BUCKET: chesspulse-lake
+      # The pipeline downloads from a local mirror of the Lichess dump (cached between runs),
+      # so CI exercises the real HTTP + checksum path without hitting Lichess on every push.
+      LICHESS_DB_BASE_URL: http://127.0.0.1:8765
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+
+      - name: Cache the sample Lichess dump
+        id: dump-cache
+        uses: actions/cache@v4
+        with:
+          path: lichess-mirror
+          key: lichess-mirror-${{ env.MONTH }}-v1
+
+      - name: Fetch the sample dump (cache miss only)
+        if: steps.dump-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p lichess-mirror
+          file="lichess_db_standard_rated_${MONTH}.pgn.zst"
+          curl -fsSL -o "lichess-mirror/${file}" "https://database.lichess.org/standard/${file}"
+          curl -fsSL https://database.lichess.org/standard/sha256sums.txt \
+            | grep " ${file}$" > lichess-mirror/sha256sums.txt
+
+      - name: Serve the mirror and wait for the lake
+        run: |
+          nohup python3 -m http.server 8765 --directory lichess-mirror > mirror.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:9000 && curl -s -o /dev/null http://127.0.0.1:8765 && exit 0
+            sleep 2
+          done
+          echo "lake or mirror did not start" && exit 1
+
+      - name: Bronze -> silver -> dbt build (models + data tests)
+        run: uv run chesspulse run "${MONTH}"
+
+      - name: Re-run is idempotent (bronze skipped, same game count)
+        run: |
+          before=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).sql('select count(*) from core.fct_games').fetchone()[0])")
+          uv run chesspulse run "${MONTH}"
+          after=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).sql('select count(*) from core.fct_games').fetchone()[0])")
+          echo "games before=${before} after=${after}"
+          test "${before}" = "${after}" && test "${before}" -gt 100000
+
+      - name: Dashboard smoke test against the built warehouse
+        env:
+          CHESSPULSE_REQUIRE_WAREHOUSE: "1"
+        run: uv run pytest -q tests/test_dashboard.py
+
+      - name: Upload dbt run results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-run-results
+          path: |
+            dbt/target/run_results.json
+            dbt/logs/dbt.log
+          if-no-files-found: ignore

@@ -1,5 +1,7 @@
 # ChessPulse Data Platform
 
+[![CI](https://github.com/Felix-sof/chesspulse/actions/workflows/ci.yml/badge.svg)](https://github.com/Felix-sof/chesspulse/actions/workflows/ci.yml)
+
 An end-to-end data engineering project on the [Lichess open database](https://database.lichess.org/):
 it collects, stores, transforms, models, tests and visualizes millions of rated chess games,
 using a local, fully open-source stack.
@@ -175,7 +177,8 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
 - [ ] Scale: a full recent month (about 90M games) with parallel parsing and PySpark; compare with DuckDB
 - [ ] Move-level data: clocks (`%clk`) and engine evaluations (`%eval`), blunders under time pressure
 - [ ] Streaming: Lichess live game feed through Redpanda (Kafka API)
-- [ ] CI/CD: GitHub Actions running lint, tests and `dbt build` on a sample month
+- [x] CI: GitHub Actions runs lint, unit tests, DAG integrity tests and the whole pipeline
+  (bronze, silver, `dbt build`, idempotent re-run, dashboard smoke test) on a sample month
 
 ## Project layout
 
@@ -184,6 +187,7 @@ src/chesspulse/     pipeline code: config, lake access, PGN parser, ingestion, C
 dbt/                dbt project: staging -> core (star schema) -> analytics marts, tests
 orchestration/      Airflow image (Dockerfile) and DAGs
 dashboard/          Streamlit app and chart theme
-tests/              pytest: parser unit tests, dashboard smoke test
+tests/              pytest: parser, DAG integrity, dashboard smoke test
+.github/workflows/  CI: lint + tests, DAG checks, end-to-end pipeline on a sample month
 docker-compose.yml  local data lake, plus Airflow under the "airflow" profile
 ```
