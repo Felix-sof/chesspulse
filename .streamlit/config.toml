@@ -6,12 +6,13 @@ headless = true
 # Local development only: do not expose the dashboard to the network.
 address = "127.0.0.1"
 
-# No [theme] section on purpose: any custom theme pins Streamlit to one base theme, while
-# the charts follow the viewer's light/dark preference. Without it, both follow the viewer.
-
-# Per-mode accent colors (these do NOT pin the base theme), matching the chart palette.
-[theme.light]
-primaryColor = "#257de0"
-
-[theme.dark]
+# Dark by design. The page background equals the chart surface the palettes were validated
+# against (#191919), so charts sit flush on the page instead of floating in boxes.
+# (The light palette still exists in dashboard/theme.py and is used if this base is changed.)
+[theme]
+base = "dark"
 primaryColor = "#338ced"
+backgroundColor = "#191919"
+secondaryBackgroundColor = "#242424"
+textColor = "#efefef"
+borderColor = "#303030"

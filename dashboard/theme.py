@@ -4,11 +4,18 @@ Colors are validated for color-vision deficiency (CVD) in both modes. Rules:
 - categorical colors follow the ENTITY (speed "blitz" is always the same color), never its rank;
 - sequential magnitude uses one hue, light -> dark;
 - white-vs-black outcomes are diverging: blue <-> red with a neutral gray "draw" in the middle.
+
+Colorblind mode (DARK_CB) goes further than the default palette, which already passes the CVD
+checks: it switches to Okabe-Ito-based hues (blue <-> orange outcomes, the safest pair for red-green
+CVD) and turns on secondary encodings (dash patterns, marker shapes, value labels), so no chart
+relies on color alone. Its hues were refitted into the dark-mode lightness band and validated
+on all pairs; Okabe-Ito's yellow could not stay (dimmed, it collapses into orange for deutans),
+so "classical" uses Paul Tol's wine instead.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import altair as alt
 
@@ -16,6 +23,11 @@ SPEED_ORDER = ["ultrabullet", "bullet", "blitz", "rapid", "classical", "correspo
 RESULT_LABELS = {"white": "White wins", "draw": "Draw", "black": "Black wins"}
 RESULT_ORDER = list(RESULT_LABELS.values())
 FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+# Secondary encodings for colorblind mode: every speed also has its own dash pattern.
+SPEED_DASH = {
+    "ultrabullet": [2, 2], "bullet": [1, 0], "blitz": [7, 3], "rapid": [1, 3],
+    "classical": [10, 3, 2, 3], "correspondence": [4, 4],
+}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -34,12 +46,22 @@ class Theme:
     draw: str
     black_win: str
     sequential: list[str]
+    colorblind: bool = False  # secondary encodings on: dashes, shapes, value labels
 
     def speed_scale(self) -> alt.Scale:
         return alt.Scale(domain=SPEED_ORDER, range=[self.speed_colors[s] for s in SPEED_ORDER])
 
     def result_scale(self) -> alt.Scale:
         return alt.Scale(domain=RESULT_ORDER, range=[self.white_win, self.draw, self.black_win])
+
+    def speed_dash(self, values: list[str]):
+        """Dash pattern per speed in colorblind mode, solid lines otherwise. The legend uses the
+        same field and title as the color legend, so Vega-Lite merges them into one legend whose
+        symbols show both the color and the dash."""
+        if not self.colorblind:
+            return alt.value([1, 0])
+        dashes = alt.Scale(domain=SPEED_ORDER, range=[SPEED_DASH[x] for x in SPEED_ORDER])
+        return alt.StrokeDash("speed:N", legend=alt.Legend(title=None, values=values), scale=dashes)
 
 
 LIGHT = Theme(
@@ -98,3 +120,20 @@ def configure(chart: alt.TopLevelMixin, theme: Theme) -> alt.TopLevelMixin:
         .configure_title(color=theme.text, subtitleColor=theme.text_secondary, anchor="start",
                          fontSize=14, fontWeight=600, subtitleFontSize=12, offset=8)  # fmt: skip
     )
+
+
+# Colorblind mode, dark. Validated (dataviz validate_palette.js, dark, surface #191919, all pairs):
+# lightness band, chroma floor, contrast PASS; worst CVD pair rapid/ultrabullet dE 7.6 (deutan),
+# legal only with secondary encoding, which this mode always adds.
+DARK_CB = replace(
+    DARK,
+    colorblind=True,
+    speed_colors={
+        "bullet": "#47a6da", "blitz": "#cd8d03", "rapid": "#009e73",
+        "classical": "#9e3868", "ultrabullet": "#cc79a7", "correspondence": "#0072b2",
+    },  # fmt: skip
+    series_primary="#47a6da",
+    white_win="#47a6da",
+    black_win="#cd8d03",
+)
+LIGHT_CB = replace(LIGHT, colorblind=True)  # light palette passes CVD; adds secondary encodings

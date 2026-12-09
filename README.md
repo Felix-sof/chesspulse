@@ -20,6 +20,7 @@ flowchart LR
     C -->|dbt + DuckDB| D[(Gold<br/>star schema)]
     D --> E[(Analytics marts)]
     E --> F[Streamlit + Altair<br/>interactive dashboard]
+    P[Lichess / chess.com<br/>player APIs] -->|one player's games,<br/>on demand| F
     O{{Airflow}} -.->|chesspulse_ingest_monthly| B
     O -.->|silver_games asset event<br/>triggers chesspulse_transform| D
     subgraph Lake [S3-compatible object storage - RustFS]
@@ -50,7 +51,7 @@ flowchart LR
 | Transformations & tests | [dbt](https://www.getdbt.com/) with the DuckDB adapter |
 | Query engine / warehouse | [DuckDB](https://duckdb.org/) |
 | Orchestration | [Apache Airflow 3](https://airflow.apache.org/) (LocalExecutor, Postgres) in Docker |
-| Dashboard | Streamlit + [Altair](https://altair-viz.github.io/) (Vega-Lite) |
+| Dashboard | Streamlit + [Altair](https://altair-viz.github.io/) (Vega-Lite), dark theme, colorblind mode |
 | Quality | pytest, ruff, dbt data tests |
 
 ## Quickstart
@@ -59,7 +60,7 @@ Requirements: Docker, [uv](https://docs.astral.sh/uv/getting-started/installatio
 
 ```bash
 cp .env.example .env                 # local dev credentials
-docker compose up -d                 # start the data lake (console: http://127.0.0.1:9001)
+docker compose up -d                 # start the data lake (console: http://127.0.0.1:9001/rustfs/console/)
 uv sync                              # install dependencies
 
 uv run chesspulse run 2013-01:2013-02    # download -> bronze -> silver -> dbt build
@@ -147,6 +148,25 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
   instant only on small data, so dbt builds `mart_game_cube`: about 15k pre-aggregated rows
   covering speed x rating band x opening x ending x result. Server-side filters (the top row)
   re-query DuckDB; in-chart selections never leave the browser.
+- **Colorblind mode is more than a palette swap.** The default palette already passes CVD
+  checks; the toggle (kept in the URL as `?cb=1`) switches to Okabe-Ito-based hues and adds
+  secondary encodings: dash patterns per speed, marker shapes, and share labels on stacked
+  bars, so nothing relies on color alone. Each hue was refitted into the dark theme's
+  lightness band and validated on every pair. Okabe-Ito's yellow did not survive: dimmed to
+  fit a dark background it becomes mustard, which deuteranopes cannot tell from orange
+  (dE 0.8), so "classical" uses Paul Tol's wine instead.
+- **Player report: live API, population benchmark.** A username lookup pulls one player's
+  latest rated games from the Lichess API (one streamed NDJSON request, about 20 games per
+  second) or the chess.com API (one request per month, strictly serial or it answers 429).
+  Both are normalized to one shape in `src/chesspulse/player.py`. The page then measures the
+  player against their own rating changes (the next 100-point mark costs N net wins at their
+  median gain per win), against the Elo formula, and against Lichess players at the same
+  rating from the warehouse marts. Habits (after a loss, late in a session, time of day) are
+  scored versus the Elo expectation, so a run of strong opponents doesn't look like tilt.
+  chess.com gives no rating change per game, so it is derived from consecutive games, and its
+  opening names are mapped onto Lichess families by longest prefix, then by ECO code. A
+  whole-site chess.com dataset is not feasible this way: there is no bulk dump, only
+  player-by-player crawling.
 - **Test charts in a real browser.** Two interaction bugs passed every unit test and only
   showed up when Playwright clicked through the page and the console was read: a selection
   defined on one layer ignores clicks on another layer (fixed with an invisible full-size
@@ -174,6 +194,7 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
 - [x] Dashboard
 - [x] Orchestration with Airflow: scheduled monthly loads, backfills, asset-triggered dbt
 - [x] Interactive dashboard: cross-filtering explorer, drill-down opening table
+- [x] Player report: Lichess or chess.com username, next rating mark, habits, opening benchmark
 - [ ] Scale: a full recent month (about 90M games) with parallel parsing and PySpark; compare with DuckDB
 - [ ] Move-level data: clocks (`%clk`) and engine evaluations (`%eval`), blunders under time pressure
 - [ ] Streaming: Lichess live game feed through Redpanda (Kafka API)
@@ -186,8 +207,8 @@ malformed lines and unknown PGN headers, which shows when the source schema drif
 src/chesspulse/     pipeline code: config, lake access, PGN parser, ingestion, CLI
 dbt/                dbt project: staging -> core (star schema) -> analytics marts, tests
 orchestration/      Airflow image (Dockerfile) and DAGs
-dashboard/          Streamlit app and chart theme
-tests/              pytest: parser, DAG integrity, dashboard smoke test
+dashboard/          Streamlit app: population page, player report, chart theme
+tests/              pytest: parser, player report logic, DAG integrity, dashboard smoke tests
 .github/workflows/  CI: lint + tests, DAG checks, end-to-end pipeline on a sample month
 docker-compose.yml  local data lake, plus Airflow under the "airflow" profile
 ```
