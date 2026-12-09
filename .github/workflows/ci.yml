@@ -102,9 +102,9 @@ jobs:
 
       - name: Re-run is idempotent (bronze skipped, same game count)
         run: |
-          before=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).sql('select count(*) from core.fct_games').fetchone()[0])")
+          before=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).execute('select count(*) from core.fct_games').fetchone()[0])")
           uv run chesspulse run "${MONTH}"
-          after=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).sql('select count(*) from core.fct_games').fetchone()[0])")
+          after=$(uv run python -c "import duckdb; print(duckdb.connect('warehouse/chesspulse.duckdb', read_only=True).execute('select count(*) from core.fct_games').fetchone()[0])")
           echo "games before=${before} after=${after}"
           test "${before}" = "${after}" && test "${before}" -gt 100000
 
